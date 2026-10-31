@@ -91,6 +91,9 @@ export function PortfolioImport({ defaultSnapshotDate }: { defaultSnapshotDate?:
               {confirmation.createdSecurities > 0
                 ? ` ${confirmation.createdSecurities} new ${confirmation.createdSecurities === 1 ? "security was" : "securities were"} added.`
                 : null}
+              {confirmation.renamedSecurities > 0
+                ? ` ${confirmation.renamedSecurities} renamed ${confirmation.renamedSecurities === 1 ? "security keeps its" : "securities keep their"} history.`
+                : null}
             </p>
           </div>
           <div className="mt-2 flex gap-2">

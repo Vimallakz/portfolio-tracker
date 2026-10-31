@@ -39,6 +39,11 @@ export type ImportPreview = {
   holdings: PreviewHolding[];
   duplicate: DuplicateSnapshot | null;
   derivedFields: string[];
+  /**
+   * Tickers of holdings missing from this CSV, mapped to their name. Typing one
+   * of these for a new name links it to that security as a rename.
+   */
+  renameCandidates: Record<string, string>;
 };
 
 export type ImportConfirmation = {
@@ -46,4 +51,6 @@ export type ImportConfirmation = {
   snapshotDate: string;
   holdingCount: number;
   createdSecurities: number;
+  /** Existing securities linked to a new CSV name because the company was renamed. */
+  renamedSecurities: number;
 };

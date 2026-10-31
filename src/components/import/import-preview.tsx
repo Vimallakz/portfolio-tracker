@@ -56,7 +56,13 @@ function Stat({ label, value, tone }: { label: string; value: React.ReactNode; t
   );
 }
 
-type TickerInput = { value: string; error: string | null; onChange: (value: string) => void };
+type TickerInput = {
+  value: string;
+  error: string | null;
+  /** Name of the existing security this ticker belongs to, when it is a rename. */
+  renamedFrom: string | null;
+  onChange: (value: string) => void;
+};
 
 const needsTicker = (holding: PreviewHolding) => holding.status !== "REMOVED" && !holding.ticker;
 
@@ -81,7 +87,16 @@ function tickerErrors(tickers: Record<string, string>): Record<string, string> {
   );
 }
 
-function HoldingRow({ holding, tickerInput }: { holding: PreviewHolding; tickerInput?: TickerInput }) {
+function HoldingRow({
+  holding,
+  tickerInput,
+  renamedTo,
+}: {
+  holding: PreviewHolding;
+  tickerInput?: TickerInput;
+  /** New CSV name of a removed holding that the user linked as a rename. */
+  renamedTo?: string;
+}) {
   const current = holding.next ?? holding.previous;
   const quantityChange = toNumber(holding.changes?.quantity);
   const pnl = toNumber(current?.pnlAmount);
@@ -108,6 +123,9 @@ function HoldingRow({ holding, tickerInput }: { holding: PreviewHolding; tickerI
             </>
           ) : null}
         </div>
+        {renamedTo ? (
+          <div className="text-muted-foreground mt-0.5 text-xs">Renamed to “{renamedTo}”</div>
+        ) : null}
         {tickerInput ? (
           <div className="mt-1.5 grid gap-1">
             <Input
@@ -125,6 +143,10 @@ function HoldingRow({ holding, tickerInput }: { holding: PreviewHolding; tickerI
             {tickerInput.error ? (
               <p id={`${inputId}-error`} className="text-destructive text-xs" role="alert">
                 {tickerInput.error}
+              </p>
+            ) : tickerInput.renamedFrom ? (
+              <p className="text-muted-foreground text-xs">
+                Renamed from “{tickerInput.renamedFrom}”. Its history carries over.
               </p>
             ) : null}
           </div>
@@ -187,6 +209,25 @@ export function ImportPreview({ preview, isPending, onConfirm, onCancel }: Impor
 
   const errors = tickerErrors(tickers);
   const hasTickerErrors = Object.keys(errors).length > 0;
+  // Typed tickers that link a new name to a holding missing from this CSV.
+  const renamedFromByKey = new Map<string, string>();
+  const renamedToByTicker = new Map<string, string>();
+
+  for (const holding of preview.holdings) {
+    const typed = tickers[holding.key];
+
+    if (!needsTicker(holding) || !typed?.trim() || errors[holding.key]) continue;
+
+    const ticker = normalizeTicker(typed);
+    const previousName = preview.renameCandidates[ticker];
+
+    if (previousName) {
+      renamedFromByKey.set(holding.key, previousName);
+      renamedToByTicker.set(ticker, holding.name);
+    }
+  }
+
+  const renames = renamedFromByKey.size;
   const stillWithoutTicker = preview.holdings.filter(
     (h) => needsTicker(h) && (!tickers[h.key]?.trim() || errors[h.key]),
   ).length;
@@ -213,9 +254,9 @@ export function ImportPreview({ preview, isPending, onConfirm, onCancel }: Impor
           </dl>
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
             <Stat label="Total holdings" value={summary.totalHoldings} />
-            <Stat label="Existing" value={summary.existing} />
-            <Stat label="New" value={summary.new} />
-            <Stat label="Removed" value={summary.removed} />
+            <Stat label="Existing" value={summary.existing + renames} />
+            <Stat label="New" value={summary.new - renames} />
+            <Stat label="Removed" value={summary.removed - renames} />
             <Stat label="Quantity increases" value={summary.increased} />
             <Stat label="Quantity decreases" value={summary.reduced} />
             <Stat label="Without ticker" value={stillWithoutTicker} tone={stillWithoutTicker > 0 ? "warning" : undefined} />
@@ -245,6 +286,9 @@ export function ImportPreview({ preview, isPending, onConfirm, onCancel }: Impor
               <AlertDescription>
                 They will be remembered by name for future imports. Type a ticker in the table below to save it with
                 this import, or add it later under Securities → Add tickers. Tickers enable Tickertape links.
+                {Object.keys(preview.renameCandidates).length > 0
+                  ? " If a company was renamed, type its old ticker to keep its history under the new name."
+                  : null}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -280,9 +324,13 @@ export function ImportPreview({ preview, isPending, onConfirm, onCancel }: Impor
                     ? {
                         value: tickers[holding.key] ?? "",
                         error: errors[holding.key] ?? null,
+                        renamedFrom: renamedFromByKey.get(holding.key) ?? null,
                         onChange: (value) => setTickers((current) => ({ ...current, [holding.key]: value })),
                       }
                     : undefined
+                }
+                renamedTo={
+                  holding.status === "REMOVED" && holding.ticker ? renamedToByTicker.get(holding.ticker) : undefined
                 }
               />
             ))}

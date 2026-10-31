@@ -20,7 +20,7 @@ import type {
   PortfolioTotals,
   PreviewHolding,
 } from "@/lib/portfolio/importer/preview";
-import { resolveSecurities } from "@/lib/portfolio/importer/security-resolver";
+import { resolveSecurities, type ResolvedSecurity } from "@/lib/portfolio/importer/security-resolver";
 import type { ParsedHolding } from "@/lib/portfolio/importer/types";
 import { guessSecurityType } from "@/lib/portfolio/securities/security-type";
 
@@ -132,27 +132,52 @@ async function findDuplicate(
     : null;
 }
 
-/** Fails the import if a chosen ticker already belongs to a different security. */
-async function assertTickersAvailable(
+/**
+ * Tickers chosen for names that have no security yet, mapped to the existing
+ * security that already owns that ticker. Tickertape shows a company under its
+ * new name after a rename, so a typed ticker that belongs to a security this
+ * profile has held, but which is not in this CSV, links the new name to it and
+ * keeps its history. Any other owner is a real clash and fails the import.
+ */
+async function findRenames(
   db: Prisma.TransactionClient,
+  profileId: string,
   choices: { ticker: string; securityId: string | null }[],
-): Promise<void> {
+  heldSecurityIds: Set<string>,
+): Promise<Map<string, ResolvedSecurity>> {
+  const renames = new Map<string, ResolvedSecurity>();
+
   if (choices.length === 0) {
-    return;
+    return renames;
   }
 
   const taken = await db.security.findMany({
     where: { country: "US", ticker: { in: choices.map((c) => c.ticker) } },
-    select: { id: true, name: true, ticker: true },
+    select: {
+      id: true,
+      name: true,
+      ticker: true,
+      type: true,
+      // Securities are shared, so only rename one this profile has held.
+      holdings: { where: { snapshot: { profileId } }, select: { id: true }, take: 1 },
+    },
   });
 
-  for (const owner of taken) {
+  for (const { holdings, ...owner } of taken) {
     const choice = choices.find((c) => c.ticker === owner.ticker);
 
-    if (choice && choice.securityId !== owner.id) {
+    if (!choice || choice.securityId === owner.id) {
+      continue;
+    }
+
+    if (choice.securityId !== null || heldSecurityIds.has(owner.id) || holdings.length === 0) {
       throw new ImportError(`${owner.ticker} is already assigned to “${owner.name}”. Nothing was saved.`);
     }
+
+    renames.set(owner.ticker!, owner);
   }
+
+  return renames;
 }
 
 type PreviewInput = {
@@ -263,6 +288,9 @@ export async function previewImport({
   });
 
   const currentHoldings = previewHoldings.filter((h) => h.status !== "REMOVED");
+  const renameCandidates = Object.fromEntries(
+    previewHoldings.flatMap((h) => (h.status === "REMOVED" && h.ticker ? [[h.ticker, h.name]] : [])),
+  );
 
   return {
     sessionId: session.id,
@@ -279,6 +307,7 @@ export async function previewImport({
     holdings: previewHoldings,
     duplicate,
     derivedFields,
+    renameCandidates,
   };
 }
 
@@ -362,17 +391,20 @@ export async function confirmImport({
         );
       };
 
-      await assertTickersAvailable(
+      const renames = await findRenames(
         tx,
+        profileId,
         holdings.flatMap((h) => {
           const ticker = tickerFor(h.normalizedName);
           const existing = resolved.get(h.normalizedName);
 
           return ticker && !existing?.ticker ? [{ ticker, securityId: existing?.id ?? null }] : [];
         }),
+        new Set([...resolved.values()].map((s) => s.id)),
       );
 
       let createdSecurities = 0;
+      let renamedSecurities = 0;
 
       for (const holding of holdings) {
         const existing = resolved.get(holding.normalizedName);
@@ -390,6 +422,28 @@ export async function confirmImport({
             );
           }
 
+          continue;
+        }
+
+        const renamed = ticker ? renames.get(ticker) : undefined;
+
+        if (renamed) {
+          // The CSV now uses the new name; the old alias stays so older files
+          // still resolve to the same security.
+          resolved.set(
+            holding.normalizedName,
+            await tx.security.update({
+              where: { id: renamed.id },
+              data: {
+                name: holding.sourceName,
+                aliases: {
+                  create: { sourceName: holding.sourceName, normalizedName: holding.normalizedName },
+                },
+              },
+              select: { id: true, name: true, ticker: true, type: true },
+            }),
+          );
+          renamedSecurities++;
           continue;
         }
 
@@ -446,6 +500,7 @@ export async function confirmImport({
         snapshotDate,
         holdingCount: holdings.length,
         createdSecurities,
+        renamedSecurities,
       };
     },
     { timeout: 15_000 },
