@@ -5,6 +5,7 @@ const TITLES: Record<string, string> = {
   "/dashboard": "Dashboard",
   "/planner": "Planner",
   "/focus": "My Focus",
+  "/news": "News",
   "/history": "History",
   "/compare": "Compare",
   "/reports": "Reports",

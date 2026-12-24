@@ -156,11 +156,13 @@ export async function fetchRecommendations(ticker: string): Promise<RatingsFetch
   }
 }
 
-async function getJson(path: string, params: Record<string, string>, revalidateSeconds: number): Promise<unknown> {
+type JsonResult = { status: "ok"; json: unknown } | { status: "rate-limited" } | { status: "failed" };
+
+async function requestJson(path: string, params: Record<string, string>, revalidateSeconds: number): Promise<JsonResult> {
   const apiKey = env.FINNHUB_API_KEY;
 
   if (!apiKey) {
-    return null;
+    return { status: "failed" };
   }
 
   const url = new URL(`${BASE_URL}${path}`);
@@ -169,17 +171,38 @@ async function getJson(path: string, params: Record<string, string>, revalidateS
 
   try {
     const response = await fetch(url, { next: { revalidate: revalidateSeconds }, signal: AbortSignal.timeout(8000) });
-    return response.ok ? await response.json() : null;
+    if (response.ok) return { status: "ok", json: await response.json() };
+    return { status: response.status === 429 ? "rate-limited" : "failed" };
   } catch {
-    return null;
+    return { status: "failed" };
   }
+}
+
+async function getJson(path: string, params: Record<string, string>, revalidateSeconds: number): Promise<unknown> {
+  const result = await requestJson(path, params, revalidateSeconds);
+  return result.status === "ok" ? result.json : null;
 }
 
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 
-export async function fetchCompanyNews(ticker: string, now = new Date()): Promise<NewsItem[]> {
+/** How long a company's headlines are cached. */
+export const NEWS_REVALIDATE_SECONDS = 60 * 60;
+
+export type NewsFetchResult = { status: "ok"; news: NewsItem[] } | { status: "rate-limited" } | { status: "failed" };
+
+/** Every headline of the last two weeks, telling "no news" apart from a failed request. */
+export async function fetchAllCompanyNews(ticker: string, now = new Date()): Promise<NewsFetchResult> {
   const from = new Date(now.getTime() - NEWS_DAYS * 24 * 60 * 60 * 1000);
-  return parseNews(await getJson("/company-news", { symbol: ticker, from: isoDay(from), to: isoDay(now) }, 60 * 60));
+  const params = { symbol: ticker, from: isoDay(from), to: isoDay(now) };
+  const result = await requestJson("/company-news", params, NEWS_REVALIDATE_SECONDS);
+
+  if (result.status !== "ok") return result;
+  return Array.isArray(result.json) ? { status: "ok", news: parseNews(result.json, Infinity) } : { status: "failed" };
+}
+
+export async function fetchCompanyNews(ticker: string, now = new Date()): Promise<NewsItem[]> {
+  const result = await fetchAllCompanyNews(ticker, now);
+  return result.status === "ok" ? result.news.slice(0, NEWS_LIMIT) : [];
 }
 
 export async function fetchQuote(ticker: string): Promise<LiveQuote | null> {

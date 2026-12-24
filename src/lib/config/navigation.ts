@@ -7,6 +7,7 @@ import {
   GitCompareArrows,
   History,
   LayoutDashboard,
+  Newspaper,
   Settings,
   Tags,
   UserRound,
@@ -42,6 +43,7 @@ export const navigation: NavGroup[] = [
     title: "Research",
     items: [
       { title: "My Focus", href: "/focus", icon: Crosshair },
+      { title: "News", href: "/news", icon: Newspaper },
       { title: "Tags", href: "/settings/tags", icon: Tags },
     ],
   },

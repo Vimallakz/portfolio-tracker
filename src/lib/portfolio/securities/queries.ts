@@ -41,6 +41,22 @@ export async function listSearchableSecurities(profileId: string): Promise<Searc
   return securities.toSorted((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 }
 
+/** The securities in the profile's latest snapshot, largest holding first. */
+export async function listHeldSecurities(profileId: string): Promise<SearchableSecurity[]> {
+  const latest = await prisma.portfolioSnapshot.findFirst({
+    where: { profileId },
+    orderBy: LATEST_FIRST,
+    select: {
+      holdings: {
+        orderBy: { weight: "desc" },
+        select: { security: { select: { id: true, name: true, ticker: true, type: true } } },
+      },
+    },
+  });
+
+  return latest?.holdings.map((h) => h.security) ?? [];
+}
+
 /** The latest snapshot's holdings with the profile's research and tags, or null with no snapshots. */
 export async function listSecurityRows(
   profileId: string,
