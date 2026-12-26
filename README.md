@@ -284,9 +284,9 @@ iOS 16.4 or later and the app added to the Home Screen. Logic:
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push to `master` and every pull
-request: `npm ci`, typecheck, lint, unit tests and `npm run build:app`. It uses
-a placeholder `DATABASE_URL` and never touches a database; migrations run only
-in the deploy build.
+request: `npm ci`, typecheck, lint, unit tests, `npm run build:app` and
+`npm run ext:build`. It uses a placeholder `DATABASE_URL` and never touches a
+database; migrations run only in the deploy build.
 
 ## Scripts
 
