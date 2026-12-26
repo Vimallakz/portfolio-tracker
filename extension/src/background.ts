@@ -1,6 +1,8 @@
 import type {
   ExtensionErrorResponse,
   ExtensionLoginResponse,
+  ExtensionResearchResponse,
+  ExtensionSaveResearchRequest,
   ExtensionSecuritiesResponse,
 } from "../../src/lib/extension/contract";
 import {
@@ -9,6 +11,7 @@ import {
   type ActionResponse,
   type PopupState,
   type Request,
+  type ResearchResult,
   type SecuritiesResult,
   type StoredAuth,
 } from "./messages";
@@ -44,8 +47,13 @@ async function readCache(): Promise<Cache | null> {
   return (stored[CACHE_KEY] as Cache | undefined) ?? null;
 }
 
+/** Goes up on every invalidation, so an answer requested before it is never cached after it. */
+let cacheVersion = 0;
+
 /** Drops cached data and tells every Tickertape tab to ask again. */
 async function invalidate() {
+  cacheVersion += 1;
+  inFlight = null;
   await chrome.storage.session.remove(CACHE_KEY);
   await chrome.storage.local.set({ [DATA_VERSION_KEY]: Date.now() });
 }
@@ -140,6 +148,7 @@ async function selectProfile(profileId: string): Promise<ActionResponse> {
 let inFlight: Promise<SecuritiesResult> | null = null;
 
 async function fetchSecurities(auth: StoredAuth & { token: string; profileId: string }): Promise<SecuritiesResult> {
+  const version = cacheVersion;
   let response: Response;
 
   try {
@@ -159,8 +168,11 @@ async function fetchSecurities(auth: StoredAuth & { token: string; profileId: st
   }
 
   const data = (await response.json()) as ExtensionSecuritiesResponse;
-  const cache: Cache = { appUrl: auth.appUrl, profileId: auth.profileId, fetchedAt: Date.now(), data };
-  await chrome.storage.session.set({ [CACHE_KEY]: cache });
+
+  if (version === cacheVersion) {
+    const cache: Cache = { appUrl: auth.appUrl, profileId: auth.profileId, fetchedAt: Date.now(), data };
+    await chrome.storage.session.set({ [CACHE_KEY]: cache });
+  }
 
   return { status: "ok", data };
 }
@@ -188,11 +200,60 @@ async function getSecurities(): Promise<SecuritiesResult> {
   }
 
   // Several tabs asking at once share one request.
-  inFlight ??= fetchSecurities({ ...auth, token: auth.token, profileId: auth.profileId }).finally(() => {
-    inFlight = null;
-  });
+  if (!inFlight) {
+    const request = fetchSecurities({ ...auth, token: auth.token, profileId: auth.profileId }).finally(() => {
+      if (inFlight === request) inFlight = null;
+    });
+    inFlight = request;
+  }
 
   return inFlight;
+}
+
+/** Calls the app with the token, or explains why it could not. */
+async function callApp(path: string, init: RequestInit = {}): Promise<{ response: Response } | { error: string }> {
+  const auth = await readAuth();
+
+  if (!auth.token) {
+    return { error: SIGNED_OUT_NOTICE };
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetch(`${auth.appUrl}${path}`, {
+      ...init,
+      headers: { "content-type": "application/json", authorization: `Bearer ${auth.token}` },
+    });
+  } catch {
+    return { error: `Could not reach ${auth.appUrl}. Is the app running?` };
+  }
+
+  if (response.status === 401) {
+    await handleUnauthorized(auth);
+    return { error: SIGNED_OUT_NOTICE };
+  }
+
+  return response.ok ? { response } : { error: await readError(response) };
+}
+
+async function getResearch(profileId: string, slug: string): Promise<ResearchResult> {
+  const result = await callApp(`/api/extension/research?${new URLSearchParams({ profileId, slug })}`);
+
+  return "error" in result
+    ? { status: "error", error: result.error }
+    : { status: "ok", data: (await result.response.json()) as ExtensionResearchResponse };
+}
+
+async function saveResearch(research: ExtensionSaveResearchRequest): Promise<ActionResponse> {
+  const result = await callApp("/api/extension/research", { method: "PUT", body: JSON.stringify(research) });
+
+  if ("error" in result) {
+    return { ok: false, error: result.error };
+  }
+
+  await invalidate();
+  return { ok: true };
 }
 
 async function getState(): Promise<PopupState> {
@@ -218,6 +279,10 @@ async function handle(request: Request): Promise<unknown> {
       return { ok: true };
     case "getSecurities":
       return getSecurities();
+    case "getResearch":
+      return getResearch(request.profileId, request.slug);
+    case "saveResearch":
+      return saveResearch(request.research);
   }
 }
 

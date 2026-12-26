@@ -74,6 +74,7 @@ export function toExtensionSecurity(
       (accumulationMax === null || price <= accumulationMax),
     stopPrice,
     stopHit: price !== null && stopPrice !== null && price <= stopPrice,
+    hasResearch: research !== null,
     signals: (entry?.signals ?? []).map((signal) => ({ title: signal.title, tone: signal.tone })),
     url: `${appOrigin}/securities/${security.id}`,
   };

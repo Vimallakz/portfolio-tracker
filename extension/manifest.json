@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Portfolio Intelligence for Tickertape",
-  "version": "0.1.1",
-  "description": "Shows your Portfolio Intelligence targets, status and conviction on Tickertape.",
+  "version": "0.2.0",
+  "description": "Shows your Portfolio Intelligence targets, buy range and research on Tickertape, and lets you edit the research there.",
   "permissions": ["storage"],
   "host_permissions": ["http://localhost:3000/*", "https://www.tickertape.in/*"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],

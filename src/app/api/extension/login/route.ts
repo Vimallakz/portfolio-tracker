@@ -15,7 +15,7 @@ const bodySchema = loginFormSchema.extend({
 
 const allowAttempt = createRateLimiter({ limit: 10, windowMs: 15 * 60 * 1000 });
 
-/** Exchanges email and password for a read-only extension token. */
+/** Exchanges email and password for an extension token. */
 export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
 

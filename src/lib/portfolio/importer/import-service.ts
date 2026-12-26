@@ -136,8 +136,8 @@ async function findDuplicate(
  * Tickers chosen for names that have no security yet, mapped to the existing
  * security that already owns that ticker. Tickertape shows a company under its
  * new name after a rename, so a typed ticker that belongs to a security this
- * profile has held, but which is not in this CSV, links the new name to it and
- * keeps its history. Any other owner is a real clash and fails the import.
+ * profile has held or researched, but which is not in this CSV, links the new
+ * name to it and keeps its history. Any other owner is a real clash and fails the import.
  */
 async function findRenames(
   db: Prisma.TransactionClient,
@@ -158,19 +158,22 @@ async function findRenames(
       name: true,
       ticker: true,
       type: true,
-      // Securities are shared, so only rename one this profile has held.
+      // Securities are shared, so only rename one this profile has held or researched.
       holdings: { where: { snapshot: { profileId } }, select: { id: true }, take: 1 },
+      research: { where: { profileId }, select: { id: true }, take: 1 },
     },
   });
 
-  for (const { holdings, ...owner } of taken) {
+  for (const { holdings, research, ...owner } of taken) {
     const choice = choices.find((c) => c.ticker === owner.ticker);
 
     if (!choice || choice.securityId === owner.id) {
       continue;
     }
 
-    if (choice.securityId !== null || heldSecurityIds.has(owner.id) || holdings.length === 0) {
+    const isOwn = holdings.length > 0 || research.length > 0;
+
+    if (choice.securityId !== null || heldSecurityIds.has(owner.id) || !isOwn) {
       throw new ImportError(`${owner.ticker} is already assigned to “${owner.name}”. Nothing was saved.`);
     }
 

@@ -33,7 +33,7 @@ export default async function ExtensionSettingsPage() {
       </Link>
       <PageHeader
         title="Browser extension"
-        description="Shows your targets, status and conviction on Tickertape's Portfolio page. The extension can only read."
+        description="Shows your targets, buy range and research on Tickertape, and lets you add or edit research there. It cannot change your holdings."
       />
 
       <div className="grid max-w-2xl gap-3">
@@ -83,7 +83,7 @@ export default async function ExtensionSettingsPage() {
               </li>
               <li>Click the pinned icon and sign in with the same email and password you use here.</li>
               <li>
-                Open your Portfolio on Tickertape, then US Stocks. Each stock shows your target; click it for details.
+                Open your Portfolio on Tickertape, then US Stocks. Each stock shows your target and buy range; click it to read or edit your research. On any US stock&apos;s page you can add research too.
               </li>
             </ol>
             <p className="text-muted-foreground text-sm">

@@ -1,4 +1,9 @@
-import type { ExtensionProfile, ExtensionSecuritiesResponse } from "../../src/lib/extension/contract";
+import type {
+  ExtensionProfile,
+  ExtensionResearchResponse,
+  ExtensionSaveResearchRequest,
+  ExtensionSecuritiesResponse,
+} from "../../src/lib/extension/contract";
 
 declare const __DEFAULT_APP_URL__: string | undefined;
 
@@ -26,13 +31,17 @@ export type SecuritiesResult =
   | { status: "no-profile" }
   | { status: "error"; error: string };
 
+export type ResearchResult = { status: "ok"; data: ExtensionResearchResponse } | { status: "error"; error: string };
+
 export type Request =
   | { type: "getState" }
   | { type: "login"; appUrl: string; email: string; password: string; deviceName: string }
   | { type: "selectProfile"; profileId: string }
   | { type: "logout" }
   | { type: "refresh" }
-  | { type: "getSecurities" };
+  | { type: "getSecurities" }
+  | { type: "getResearch"; profileId: string; slug: string }
+  | { type: "saveResearch"; research: ExtensionSaveResearchRequest };
 
 export type ActionResponse = { ok: true } | { ok: false; error: string };
 
@@ -40,7 +49,9 @@ export type ResponseFor<T extends Request["type"]> = T extends "getState"
   ? PopupState
   : T extends "getSecurities"
     ? SecuritiesResult
-    : ActionResponse;
+    : T extends "getResearch"
+      ? ResearchResult
+      : ActionResponse;
 
 export function send<T extends Request>(request: T): Promise<ResponseFor<T["type"]>> {
   return chrome.runtime.sendMessage(request);

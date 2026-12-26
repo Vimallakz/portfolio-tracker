@@ -1,125 +1,39 @@
 import type { ExtensionSecurity } from "../../src/lib/extension/contract";
-import { cardRows, chipView } from "./format";
+import { closeCard, isCardOpenFor, isEditing, isInsideCard, openCard } from "./card";
+import { el } from "./dom";
+import { chipView } from "./format";
 import { DATA_VERSION_KEY, send } from "./messages";
 import { LIST_PAGE, ROW, STOCK_LINK, STOCK_PAGE, STOCK_TITLE, slugFromHref, slugFromPath } from "./selectors";
-import { CARD_CSS, CHIP_CSS } from "./styles";
+import { CHIP_CSS } from "./styles";
 
 const CHIP_TAG = "pi-target-chip";
-const CARD_TAG = "pi-target-card";
 
-type Data = { generatedAt: string; profileName: string; bySlug: Map<string, ExtensionSecurity> };
+type Data = { generatedAt: string; profile: { id: string; name: string }; bySlug: Map<string, ExtensionSecurity> };
 
 let data: Data | null = null;
-let openCard: { host: HTMLElement; chip: HTMLElement } | null = null;
+/** A just-saved security whose card opens again with the fresh data. */
+let reopenSlug: string | null = null;
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string) {
-  const node = document.createElement(tag);
-
-  if (className) {
-    node.className = className;
+/** The stock's name as the page shows it, without our chip's text. */
+function pageName(slug: string): string | null {
+  if (slugFromPath(location.pathname) !== slug) {
+    return null;
   }
 
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-
-  return node;
-}
-
-function closeCard() {
-  openCard?.host.remove();
-  openCard = null;
-}
-
-function cardContent(slug: string, security: ExtensionSecurity | undefined, profileName: string) {
-  const card = el("div", "card");
-  const head = el("div", "head");
-  head.append(el("span", "name", security?.name ?? slug), el("span", "ticker", slug));
-  card.append(head);
-
-  if (!security) {
-    card.append(el("p", "empty", `No research or holding for ${slug} in ${profileName}.`));
-    return card;
-  }
-
-  const badges = el("div", "badges");
-
-  for (const label of [security.statusLabel, security.convictionLabel ? `${security.convictionLabel} conviction` : null]) {
-    if (label) {
-      badges.append(el("span", "badge", label));
-    }
-  }
-
-  if (!security.statusLabel) {
-    badges.append(el("span", "badge", "No research yet"));
-  }
-
-  card.append(badges);
-
-  const list = el("dl");
-
-  for (const row of cardRows(security)) {
-    const value = el("dd", undefined, row.value);
-
-    if (row.note) {
-      value.append(el("span", `note ${row.tone ?? "muted"}`, row.note));
-    }
-
-    list.append(el("dt", undefined, row.label), value);
-  }
-
-  card.append(list);
-
-  if (security.signals.length > 0) {
-    const signals = el("ul");
-
-    for (const signal of security.signals) {
-      signals.append(el("li", signal.tone === "neutral" ? undefined : signal.tone, signal.title));
-    }
-
-    card.append(el("h3", undefined, "Signals"), signals);
-  }
-
-  const foot = el("div", "foot");
-  const link = el("a", undefined, "Open in Portfolio ↗");
-  link.href = security.url;
-  link.target = "_blank";
-  link.rel = "noreferrer";
-  foot.append(el("span", undefined, profileName), link);
-  card.append(foot);
-
-  return card;
-}
-
-function placeCard(host: HTMLElement, card: HTMLElement, anchor: HTMLElement) {
-  const rect = anchor.getBoundingClientRect();
-  const { width, height } = card.getBoundingClientRect();
-  const margin = 8;
-  const below = rect.bottom + 6;
-  const top = below + height > window.innerHeight - margin ? Math.max(margin, rect.top - 6 - height) : below;
-  const left = Math.min(Math.max(margin, rect.left), window.innerWidth - width - margin);
-
-  host.style.top = `${top}px`;
-  host.style.left = `${left}px`;
+  return document.querySelector(STOCK_TITLE)?.textContent?.trim() || null;
 }
 
 function toggleCard(chip: HTMLElement, slug: string) {
-  const wasOpen = openCard?.chip === chip;
-  closeCard();
+  const wasOpen = isCardOpenFor(chip);
 
-  if (wasOpen || !data) {
+  if (!closeCard() || wasOpen || !data) {
     return;
   }
 
-  const host = document.createElement(CARD_TAG);
-  const root = host.attachShadow({ mode: "open" });
-  const card = cardContent(slug, data.bySlug.get(slug), data.profileName);
-  root.append(el("style", undefined, CARD_CSS), card);
-  host.setAttribute("role", "dialog");
-  host.setAttribute("aria-label", `${slug} in Portfolio Intelligence`);
-  document.documentElement.append(host);
-  placeCard(host, card, chip);
-  openCard = { host, chip };
+  openCard(chip, { slug, security: data.bySlug.get(slug), profile: data.profile, pageName: pageName(slug) }, () => {
+    // The save drops the cached data; show the new numbers once they arrive.
+    reopenSlug = slug;
+  });
 }
 
 function createChip(slug: string): HTMLElement {
@@ -137,6 +51,11 @@ function createChip(slug: string): HTMLElement {
   }
 
   button.append(view.text);
+
+  if (view.buy) {
+    button.append(el("span", `buy ${view.buy.tone}`, view.buy.text));
+  }
+
   root.append(el("style", undefined, CHIP_CSS), button);
 
   // The chip often sits inside a row link; keep Tickertape from navigating or opening the row.
@@ -225,7 +144,11 @@ function decorate() {
 }
 
 function clearChips() {
-  closeCard();
+  // An open form keeps what was typed; it saves under its own security.
+  if (!isEditing()) {
+    closeCard();
+  }
+
   document.querySelectorAll(CHIP_TAG).forEach((chip) => chip.remove());
 }
 
@@ -253,10 +176,23 @@ async function load() {
 
   data = {
     generatedAt: result.data.generatedAt,
-    profileName: result.data.profile.name,
+    profile: result.data.profile,
     bySlug: new Map(result.data.securities.map((security) => [security.slug, security])),
   };
   decorate();
+
+  if (reopenSlug) {
+    const slug = reopenSlug;
+    reopenSlug = null;
+    // Tickertape renders some names twice, one of them hidden.
+    const chip = [...document.querySelectorAll<HTMLElement>(`${CHIP_TAG}[data-slug="${CSS.escape(slug)}"]`)].find(
+      (candidate) => candidate.getClientRects().length > 0,
+    );
+
+    if (chip && !isEditing()) {
+      toggleCard(chip, slug);
+    }
+  }
 }
 
 let scheduled = 0;
@@ -273,33 +209,30 @@ const observer = new MutationObserver(() => {
 observer.observe(document.documentElement, { childList: true, subtree: true });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && openCard) {
-    const { chip } = openCard;
-    closeCard();
-    chip.shadowRoot?.querySelector("button")?.focus();
+  if (event.key === "Escape") {
+    closeCard({ focusChip: true });
   }
 });
 
 document.addEventListener(
   "pointerdown",
   (event) => {
-    if (openCard && !event.composedPath().some((node) => node === openCard!.host || node === openCard!.chip)) {
+    if (!isEditing() && !isInsideCard(event.composedPath())) {
       closeCard();
     }
   },
   true,
 );
 
-window.addEventListener("resize", closeCard);
-window.addEventListener(
-  "scroll",
-  (event) => {
-    if (openCard && event.target !== openCard.host) {
-      closeCard();
-    }
-  },
-  { capture: true, passive: true },
-);
+/** The card is pinned to its chip, so it closes when the chip moves, unless something is being typed. */
+function onPageMoved(event: Event) {
+  if (!isEditing() && !isInsideCard(event.composedPath())) {
+    closeCard();
+  }
+}
+
+window.addEventListener("resize", onPageMoved);
+window.addEventListener("scroll", onPageMoved, { capture: true, passive: true });
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && DATA_VERSION_KEY in changes) {

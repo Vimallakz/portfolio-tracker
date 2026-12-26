@@ -17,6 +17,9 @@ export const STOCK_TITLE = "h1";
 /** The closest of these around a link counts as one row, so a logo and a name link share one chip. */
 export const ROW = 'tr, li, [role="row"]';
 
+/** While an element with this class is on the page, Tickertape's "/" shortcut does not open its search. */
+export const NO_SEARCH_CLASS = "prevent-global-search";
+
 /** The ticker in a Tickertape US stock path, uppercased, or null when the path is not a stock. */
 export function slugFromPath(pathname: string): string | null {
   const segment = pathname.match(/^\/us-stocks\/([^/?#]+)\/?$/)?.[1];

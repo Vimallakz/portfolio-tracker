@@ -11,13 +11,14 @@ export const CHIP_CSS = `
   .positive { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
   .muted { color: #475569; background: #f1f5f9; border-color: #e2e8f0; }
   .negative { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+  .buy { margin: -2px -8px -2px 2px; padding: 2px 8px; border-left: 1px solid #cbd5e1; border-radius: 0 999px 999px 0; }
   .stop { width: 6px; height: 6px; border-radius: 50%; background: #dc2626; }
 `;
 
 export const CARD_CSS = `
   :host { all: initial; position: fixed; z-index: 2147483647; }
   .card {
-    box-sizing: border-box; width: 300px; max-height: min(480px, calc(100vh - 16px)); overflow: auto;
+    box-sizing: border-box; width: min(320px, calc(100vw - 16px)); max-height: min(520px, calc(100vh - 16px)); overflow: auto; overscroll-behavior: contain;
     padding: 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; color: #0f172a;
     box-shadow: 0 10px 30px rgb(15 23 42 / 0.18);
     font: 12px/1.45 system-ui, -apple-system, sans-serif;
@@ -41,6 +42,29 @@ export const CARD_CSS = `
   li.positive::before { background: #10b981; }
   li.negative::before { background: #ef4444; }
   .empty { margin: 8px 0 0; color: #475569; }
+  .card.editing { width: min(400px, calc(100vw - 16px)); max-height: min(640px, calc(100vh - 16px)); padding-bottom: 0; }
+  .text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  [hidden] { display: none !important; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .field { display: grid; gap: 3px; min-width: 0; }
+  .field span { color: #475569; font-weight: 500; }
+  .wide { grid-column: 1 / -1; }
+  input, select, textarea {
+    box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 5px 8px;
+    border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #0f172a; font: inherit; font-size: 13px;
+  }
+  select { height: 31px; }
+  textarea { resize: vertical; min-height: 48px; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible {
+    outline: 2px solid #2563eb; outline-offset: 1px;
+  }
+  .bar { position: sticky; bottom: 0; margin: 12px -12px 0; padding: 10px 12px; border-top: 1px solid #e2e8f0; background: #fff; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .error { margin: 0 0 8px; color: #b91c1c; }
+  button { padding: 5px 12px; border-radius: 6px; border: 1px solid #cbd5e1; font: 600 12px/1.4 system-ui, -apple-system, sans-serif; cursor: pointer; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .secondary { background: #fff; color: #0f172a; }
+  .primary { background: #2563eb; border-color: #2563eb; color: #fff; }
   .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; padding-top: 8px; border-top: 1px solid #f1f5f9; color: #64748b; font-size: 11px; }
   a { color: #2563eb; font-weight: 600; text-decoration: none; white-space: nowrap; }
   a:hover { text-decoration: underline; }

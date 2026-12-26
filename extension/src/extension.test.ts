@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ExtensionSecurity } from "../../src/lib/extension/contract";
-import { cardRows, chipView, formatPrice } from "./format";
+import { buyRange, cardRows, chipView, formatPrice } from "./format";
 import { normalizeAppUrl } from "./messages";
 import { slugFromHref, slugFromPath } from "./selectors";
 
@@ -28,6 +28,7 @@ const nu: ExtensionSecurity = {
   inZone: true,
   stopPrice: null,
   stopHit: false,
+  hasResearch: true,
   signals: [],
   url: "http://localhost:3000/securities/sec_1",
 };
@@ -56,16 +57,35 @@ describe("slugFromHref", () => {
 });
 
 describe("chipView", () => {
-  it("shows analyst upside, a reached target, the status, or no research", () => {
-    expect(chipView(nu)).toEqual({ text: "Target +16.9%", tone: "positive", stopHit: false });
+  it("shows analyst upside, a reached target, the status, or a prompt to add research", () => {
+    expect(chipView(nu)).toEqual({
+      text: "Target +16.9%",
+      tone: "positive",
+      stopHit: false,
+      buy: { text: "Buy $14 – $17", tone: "positive" },
+    });
     expect(chipView({ ...nu, analystUpside: -2 })).toMatchObject({ text: "Target reached", tone: "muted" });
     expect(chipView({ ...nu, analystUpside: null })).toMatchObject({ text: "Accumulate", tone: "muted" });
-    expect(chipView({ ...nu, analystUpside: null, statusLabel: null })).toMatchObject({ text: "No research" });
-    expect(chipView(undefined)).toMatchObject({ text: "No research", tone: "muted" });
+    expect(chipView({ ...nu, analystUpside: null, statusLabel: null })).toMatchObject({ text: "Research" });
+    expect(chipView({ ...nu, analystUpside: null, statusLabel: null, hasResearch: false })).toMatchObject({ text: "Add research" });
+    expect(chipView(undefined)).toMatchObject({ text: "Add research", tone: "muted", buy: null });
   });
 
   it("marks a hit stop", () => {
     expect(chipView({ ...nu, stopHit: true }).stopHit).toBe(true);
+  });
+});
+
+describe("buyRange", () => {
+  it("handles both ends, one end, and none", () => {
+    expect(buyRange({ accumulationMin: 14, accumulationMax: 17.5 })).toBe("$14 – $17.50");
+    expect(buyRange({ accumulationMin: 14, accumulationMax: null })).toBe("from $14");
+    expect(buyRange({ accumulationMin: null, accumulationMax: 17 })).toBe("up to $17");
+    expect(buyRange({ accumulationMin: null, accumulationMax: null })).toBeNull();
+  });
+
+  it("greys the chip's range while the price is outside it", () => {
+    expect(chipView({ ...nu, inZone: false }).buy).toEqual({ text: "Buy $14 – $17", tone: "muted" });
   });
 });
 
@@ -75,7 +95,7 @@ describe("cardRows", () => {
       ["Live price", "$16.05", undefined],
       ["My target", "$18.50", "+15.3%"],
       ["Analyst target", "$18.77", "+16.9%"],
-      ["Buy zone", "$14.00 – $17.00", "Inside"],
+      ["Buy range", "$14.00 – $17.00", "Inside"],
       ["Average cost", "$14.24", undefined],
     ]);
   });
